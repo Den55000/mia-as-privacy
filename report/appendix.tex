@@ -15,10 +15,9 @@
 % A prompt, typeset verbatim-looking.
 \newcommand{\prompt}[1]{{\raggedright\small\ttfamily\frenchspacing #1\par}}
 
-% Keep anonymous for the peer review.
-\author{Anonymous (for peer review)}
+\author{Denys Verich}
 \title{Supplementary Material: Use of Generative AI Tools\\[0.3em]\large for the report ``Can We Trust Membership Inference Attacks to Measure Privacy?''}
-\date{30 October 2026}
+\date{19 November 2026}
 
 \begin{document}
 \sloppy
@@ -36,7 +35,7 @@ All section, figure and table numbers without the prefix ``A'' refer to the repo
 \label{app:tools}
 
 \begin{itemize}
-  \item \textbf{Claude Code} (Anthropic), an AI coding and writing assistant, with the model Claude Opus~5.5 (\texttt{claude-opus-5-5}). I used it on 23~October~2026 for the code, the test run and the reproduction plan, and on 30~October~2026 for this report.
+  \item \textbf{Claude Code} (Anthropic), an AI coding and writing assistant, with the model Claude Opus~5.5 (\texttt{claude-opus-5-5}). I used it on 23~October~2026 for the code, the test run and the reproduction plan; on 30~October~2026 for the first draft of this report; from 5 to 15~November~2026 for the pilot and the runs on the sciCORE cluster, the related emails and the summary of the results; and on 19~November~2026 for the final version. On 15~November~2026 I used it with the model Claude Fable~5.2 (\texttt{claude-fable-5-2}) to revise the report after the peer review (Appendix~\ref{app:prompts-revision}). I used Claude Code on two laptops, and Appendix~\ref{app:prompt-list} lists the prompts of all sessions on both.
   \item \textbf{Consensus} (consensus.app), an AI-based literature search engine, used once on 30~October~2026 (Appendix~\ref{app:consensus}).
   \item \textbf{ChatGPT} (OpenAI), with the model GPT-6 Thinking, used once on 30~October~2026 to review the finished draft (Appendix~\ref{app:chatgpt}).
 \end{itemize}
@@ -57,9 +56,11 @@ Table~\ref{tab:ai-use} lists what the tools were used for.
     Figures~\ref{fig:pipeline}, \ref{fig:loss-vs-lira} and~\ref{fig:ensemble}; all tables &
       Claude Code wrote the \LaTeX{} code from my description. Figures~\ref{fig:paper-venn}, \ref{fig:paper-consistency}, \ref{fig:paper-jaccard}, \ref{fig:paper-factors} and~\ref{fig:paper-roc} are cropped unchanged from the paper. \\
     Source code &
-      Claude Code generated all of my changes to the authors' code (about 120 changed lines, Table~\ref{tab:fixes}) and the two new test scripts (\texttt{smoke\_test.sh}, \texttt{check\_preds.py}). The generated parts are marked in the source code. The attack implementations are the authors' original code. \\
+      Claude Code generated all of my changes to the authors' code (about 120 changed lines for the first test run, listed in the reproduction log in the repository) and the two new test scripts (\texttt{smoke\_test.sh}, \texttt{check\_preds.py}). The generated parts are marked in the source code. The attack implementations are the authors' original code. \\
     Code analysis and plan &
       Claude Code found the two bugs in Section~\ref{subsec:issues} while preparing the test run, and I verified both. It drafted the experiment plan and compute budget from my goals and my supervisor's constraints. \\
+    Cluster runs and emails &
+      Claude Code wrote the job and evaluation scripts for the pilot and the two stages of runs on the sciCORE cluster, submitted the jobs, copied the results to my laptop and summarized them (\texttt{docs/FINDINGS.md} in the repository). It drafted my emails to my supervisors and to the authors of the paper, which I sent myself. \\
     Quality control &
       ChatGPT reviewed the finished draft (Appendix~\ref{app:chatgpt}). Claude Code checked each point of the review against the paper and the authors' code, and I adopted only corrections of actual errors. \\
     \bottomrule
@@ -95,7 +96,7 @@ This was my only prompt:
 \end{enumerate}
 The full conversation, including the review, is shared at \url{https://chatgpt.com/share/6ae4d883-6398-83ed-a2ee-e2870ad139a4}.
 I passed the review to Claude Code (Appendix~\ref{app:prompts-report}), which checked every point against the paper, its extended version and the authors' code.
-The following points were actual errors and were corrected: the claim that a low FPR alone makes the flagged points almost all members (Section~\ref{subsec:metrics}); the composition of LiRA's shadow training data and the statistic LiRA uses (Section~\ref{subsec:attacks}); the percentage 14.6\% for Figure~\ref{fig:paper-venn}; the compute time of about six days (Section~\ref{subsec:budget}); and the interpretation of the smoke test (Section~\ref{subsec:smoke}).
+The following points were actual errors and were corrected: the claim that a low FPR alone makes the flagged points almost all members (Section~\ref{subsec:metrics}); the composition of LiRA's shadow training data and the statistic LiRA uses (Section~\ref{subsec:attacks}); the percentage 14.6\% for Figure~\ref{fig:paper-venn}; and, in the reproduction plan of the first draft, which the final version no longer contains, the compute time of about six days and the interpretation of the smoke test.
 I also added the paper's explanation of how the ensemble is evaluated at a fixed FPR (Section~\ref{subsec:ensemble}).
 I did not adopt suggestions that only concerned style, the level of mathematical detail or the scope of the report.
 
@@ -103,10 +104,33 @@ I did not adopt suggestions that only concerned style, the level of mathematical
 \label{app:prompt-list}
 
 The DMI guidance requires all prompts to be listed when AI tools summarize sources.
-This section lists all prompts I gave Claude Code for the report, the code and the plan, verbatim and in order, in two parts: the prompts for writing this report (Appendix~\ref{app:prompts-report}) and the prompts for the code, the test run and the reproduction plan (Appendix~\ref{app:prompts-code}).
-Prompts that only contained pasted material are described in brackets.
+This section lists all prompts I gave Claude Code, verbatim and in chronological order: for the code, the test run and the plan (Appendix~\ref{app:prompts-code}), for the first draft of the report (Appendix~\ref{app:prompts-report}), for the pilot and the runs on the sciCORE cluster (Appendix~\ref{app:prompts-cluster}), for the revision after the peer review (Appendix~\ref{app:prompts-revision}), and for the final version (Appendix~\ref{app:prompts-final}).
+Prompts that only contained pasted material are described in brackets, as is pasted material that followed a prompt, such as emails, terminal output and screenshots.
+Personal information about me and about other people, such as names, email accounts, private links and local file paths, is redacted from the prompts; each redaction is marked as [redacted: \ldots] with a short description of what was removed.
+Commands to Claude Code itself (such as \texttt{/compact} and \texttt{/model}), shell commands I ran in a session, and automatic notifications from background jobs are not listed.
 
-\subsubsection{Prompts for the report (30 October 2026)}
+\subsubsection{Prompts for the code, the test run and the plan (23 October 2026)}
+\label{app:prompts-code}
+In this session, Claude Code wrote the reproduction plan and compute budget, set up the software environment, prepared the code for the test run and wrote the code changes it needed. It found the two bugs in the Augmentation attack while preparing the test run.
+
+\begin{enumerate}
+  \item \prompt{in the docs folder you will find the pdf that contains the paper I need to review. For that I need to get the code to runs and run it myself so i can properly analyse it. Could you make a step by step plan that will help me bith understand the topic and recreate the experiment? Save in in docs/PLAN.md}
+  \item \prompt{I can get the necessary GPUs from my university. What exacty will I need to recreate the experiment?}
+  \item \prompt{I see the researchers used nvidia L40S GPUs on a typical job, but how many CPU cores and RAM?}
+  \item \prompt{where does the 200GB scratch memory cfigure come from? Is scratch memory just a hard drive or something specific?}
+  \item \prompt{are these all Nvidia GPU models?  V100, A100, L40S or H100 is fine.}
+  \item \prompt{I want to make this project a git repo, but I also need to get the code from here: \url{https://github.com/RPI-DSPlab/mia-disparity.git}. I dont want to mess something up by having embedded git repos. What would be the best approach in this situation?}
+  \item \prompt{could you set up the environment? (B2 in the plan)}
+  \item \prompt{I talked to my supervisor and they said I should just recreate the full paper. i am going to use sciCORE. Specfically Batch Computing (SLURM). \url{https://docs.scicore.unibas.ch/HPC\%20Cluster/batchcomputing/}. For that I really need to know how many jobs i need to run on which machine and for how long. The only think I can cut back on in the numver of of shadow models (e.g. do 1, 3, 7, and 13 instread of all of them). Could do write that down in the plan, and help me write an email to my supervisor explaining exactly what I need?}
+  \item \prompt{could you prepare the code for a smoke test?}
+  \item \prompt{I had to close the laptop, could you check if the shell process is ok?}
+  \item \prompt{my laptop blacked out, had to restart. Did everything finish?}
+  \item \prompt{continue (i disabled the process causing the crashes)}
+  \item \prompt{my CPU temp seems quite high, is it still just cooling off or is the process demaning}
+  \item {[Pasted system information about the laptop's USB4 controller, without further text.]}
+\end{enumerate}
+
+\subsubsection{Prompts for the first draft of the report (30 October 2026)}
 \label{app:prompts-report}
 After each prompt, the assistant drafted or revised the corresponding parts of the report.
 
@@ -129,7 +153,7 @@ After each prompt, the assistant drafted or revised the corresponding parts of t
   \item \prompt{Which font did you use, what is the spacing?}
   \item \prompt{are the promts used for the coding part in the report?}
   \item \prompt{Add them as well please}
-  \item \prompt{/home/admin/Downloads/AI Use Declaration -- Consensus Search Log.md this is the consesus log. After youve added all the necessary I want to make the AI declaration less \textquotedbl{}in your face\textquotedbl{} to allwo the reader to acutally focus on the paper. Could you move the \textquotedbl{}Use of generative digital tools\textquotedbl{} to after the conclusion and make this a short sentence about the genral use of AI ponting to the prompts if the reader what to know what exacly I asked of the AI \textquotedbl{}I decided the scope, structure, audience and key messages of the report, wrote the motivating examples in the introduction as short notes, chose the leaked-exam analogy from the assistant's suggestions and added the idea of a deliberate trap, and guided the drafting section by section. Appendix A lists all prompts I gave, both for the report and for the code and the reproduction plan. I checked all generated content against the original sources and take full responsibility for the result, including any errors.\textquotedbl{}. The goal is to allow the readers to think about the topic of the paper while remaining 100\% transparent}
+  \item \prompt{[redacted: local file path] this is the consesus log. After youve added all the necessary I want to make the AI declaration less \textquotedbl{}in your face\textquotedbl{} to allwo the reader to acutally focus on the paper. Could you move the \textquotedbl{}Use of generative digital tools\textquotedbl{} to after the conclusion and make this a short sentence about the genral use of AI ponting to the prompts if the reader what to know what exacly I asked of the AI \textquotedbl{}I decided the scope, structure, audience and key messages of the report, wrote the motivating examples in the introduction as short notes, chose the leaked-exam analogy from the assistant's suggestions and added the idea of a deliberate trap, and guided the drafting section by section. Appendix A lists all prompts I gave, both for the report and for the code and the reproduction plan. I checked all generated content against the original sources and take full responsibility for the result, including any errors.\textquotedbl{}. The goal is to allow the readers to think about the topic of the paper while remaining 100\% transparent}
   \item \prompt{prompts to the AI for the consensus search Could you use consensus on my behalf to find related for paper? If you could start an interactive browser session I would be able to login for you Try the browser again}
   \item \prompt{what is this in the end \textquotedbl{}r, without further text.\textquotedbl{} The formatting looks broken}
   \item \prompt{some of the numbers in front of the prompts overlap}
@@ -139,27 +163,120 @@ After each prompt, the assistant drafted or revised the corresponding parts of t
   \item \prompt{I used  different LLM for queality control. Could you fix important issues mentioned? Importnatly you dont have to change things like the style of focusing more on understaning even if the other llm marked math as \textquotedbl{}need corrections\textquotedbl{}. only correct actually error and check that the other model did not hallucinate anything.}
   followed by the review by ChatGPT (Appendix~\ref{app:chatgpt}), pasted unchanged.
   \item \prompt{Could you separate the appedix from the paper I will host it on OSF and link to it in the paper? make sure the AI promt in the appndix are up to date and add this one \url{https://chatgpt.com/share/6ae4d883-6398-83ed-a2ee-e2870ad139a4}}
+  \item \prompt{ok add this link to the paper \url{https://osf.io/g7qna/files/ed7au?view_only=4862566e18c247a8a43732f0f73118e8}}
+  \item \prompt{could you give me some keywords for the paper?}
 \end{enumerate}
 
-\subsubsection{Prompts for the code, the test run and the plan (23 October 2026)}
-\label{app:prompts-code}
-In this session, Claude Code wrote the reproduction plan and compute budget, set up the software environment, prepared the code for the test run and wrote the code changes in Table~\ref{tab:fixes}. It found the two bugs in the Augmentation attack while preparing the test run.
+\subsubsection{Prompts for the pilot and the cluster runs (5--15 November 2026)}
+\label{app:prompts-cluster}
+In these sessions, Claude Code prepared and submitted the pilot and the two stages of runs on the sciCORE cluster, wrote the job and evaluation scripts, copied the results to my laptop and summarized them in \texttt{docs/FINDINGS.md}, and drafted my emails to my supervisors and to the authors of the paper.
+Sessions marked ``second laptop'' ran on my other laptop.
+
+\paragraph{5 November 2026, morning (second laptop).}
+\begin{enumerate}
+  \item \prompt{check out thi repo and look at the results of the smoke test}
+  \item \prompt{I got this email. Could you help me answer the questions?}
+  followed by my email thread with my supervisors about the compute budget, pasted unchanged.
+  \item \prompt{Could i run the pilot on google or kagge?}
+  \item \prompt{I will runt he smoke test on ly laptop as soon as I get home, I am using a different one now. Next about the authors, I would like to send them an email now just in case. What contact into did they leave?}
+  \item \prompt{Draft the email}
+  \item \prompt{[redacted: question about the first author's email address]}
+  followed by the non-delivery report for my email to the first author, pasted unchanged.
+\end{enumerate}
+
+\paragraph{5 November 2026, afternoon.}
+\begin{enumerate}
+  \item \prompt{I got approved to works on sciCORE. First, could you help me log onto scicore (a step by step on what i need to do). Then we will start working on the 25 GPU-Hour pilot.}
+  followed by my email thread with my supervisors approving the reduced plan, pasted unchanged.
+  \item \prompt{what do i write here?} with a screenshot attached.
+\end{enumerate}
+
+\paragraph{9 November 2026 (second laptop).}
+\begin{enumerate}
+  \item \prompt{I got access to Sci-Core. Could you help me figure out how I can run the pilot on it?}
+  followed by the sciCORE account confirmation email, pasted with my login name redacted.
+  \item \prompt{I managed to connect. I want to set up .ssh/config for connect using the aliases sci-core and sci-core-transfer. What do i write in the HostName and IdentityFile fields? Can i sotre the password in the config file?}
+  \item \prompt{Done. Next I want to make the repo public. Could you please check that is has a clear description of what I am doing (reviewing the paper and reprducing what the authors have done with a clear link to their work) and also make sure I dont make any sensetive info public? I have to review this myself so tell me when you are done and I will commit and push}
+  \item \prompt{great. One more thing before I continue, I want to address the email I got from the authors. Does this change the appoach?}
+  followed by the first author's reply to my questions, pasted unchanged, then \prompt{this is the email i sent:} followed by my email to the authors, pasted unchanged.
+  \item \prompt{Also I have a small issue. [redacted: question about which of my email accounts to use for replying to the first author]}
+  \item \prompt{How many instances per attack did the ensembles in Table 6 use? Is this not in the paper?}
+  \item \prompt{good, back to running the pilot. THe connection to the cluster is established, what is the next step?}
+  \item \prompt{does this look right for the environment?} with a screenshot attached.
+  \item \prompt{done} followed by the terminal output of the environment setup on the cluster.
+  \item {[Pasted terminal output of the cluster's GPU limits and a GPU test job, without further text.]}
+  \item \prompt{the L40S are there, but the log for the A100 is taking quite long, should I wait a bit more?}
+  followed by the terminal output of the job queue.
+  \item {[Pasted terminal output of a failed job submission, without further text.]}
+  \item \prompt{should i cancel this one?} followed by the terminal output of the job queue.
+  \item \prompt{does this look right?} followed by the terminal output of the job submission and the job queue.
+  \item \prompt{is it ok for me to close the bash window, right? The job is fully on the sci-core cluster at this point?}
+\end{enumerate}
+
+\paragraph{10 and 11 November 2026 (second laptop).}
+\begin{enumerate}
+  \item \prompt{I want to check how the pilot is doing on the SCI-Core cluster, how to I do that?}
+  \item \prompt{Does this look right?} followed by the terminal output of the job queue, then \prompt{I set up connecting to sci-core though \textquotedbl{}ssh sci-core\textquotedbl{}.}
+  \item \prompt{results} followed by the terminal output listing the pilot jobs and their logs.
+  \item {[Pasted terminal output of the pilot's resource report, without further text.]}
+  \item \prompt{Would it be possible to get the results locally instead for having to manually get then from teh sci-core servers?}
+  \item \prompt{could you compile a general report of the finding of the pilot so I can understand waht happened and discuss next steps with my supervisors?}
+  \item \prompt{Thanks. How do I do this? \textquotedbl{}Find why the WRN-32-4 target model underfits: compare its training settings and accuracy logging with the shadow-model code, then retrain it and check that it reaches high train accuracy.\textquotedbl{}}
+  \item \prompt{write the evaluation scripts and both sbatch files. It looks like the GPU jobs are quite short, you can submit them.}
+  \item \prompt{Could you also do this? [ ] Add data-loader workers to shadow-model training and run a 2-shadow-model test on L40S and A100 to measure the speed-up.}
+  \item \prompt{Can you draft an email to my supervisors? They asked me to share teh results of the pilot before I run anything else. There are the emails:}
+  followed by my email thread with my supervisors, pasted unchanged.
+  \item \prompt{Could you rewrite the draft without the table, it does not format well int eh email}
+  \item \prompt{Change a email a bit? Instead asking for all of this? Absolute minimum: CIFAR-10 with ResNet-56, 7 attacks, and 6 seeds. This requires 6 runs, approximately 75 GPU-hours, and costs about CHF 15. Minimal for a decent experiment: The absolute minimum setup, plus CIFAR-100 and CINIC-10 (ResNet-56, 6 seeds each), 10 additional CIFAR-10 seeds, and the inexpensive appendix experiments. This requires 34 runs, approximately 400 GPU-hours, and costs about CHF 80.}
+  \item \prompt{I got permission to run the experiment, I just need to answer whether the 125 GPU hours include the pilot ones.}
+  followed by my supervisor's reply, pasted unchanged, then \prompt{Could you ready everything to run on sci-core?}
+  \item \prompt{how long do you think until the process finishes?}
+  \item \prompt{I commited them, are you very to start the jobs on the cluster? How many GPUs in paralel wii you use?}
+  \item \prompt{can i shut down my conputer and continue later? will the preparation jobs finish fine?}
+  \item \prompt{Check if it finished}
+  \item \prompt{Make sure these results are written down, and draft an email to [redacted: name of my supervisor]. I commited and pushed the change.}
+  \item \prompt{Are you sure [redacted: name of my supervisor] asked for reporting stage 1 before starting stage 2? Cant find it.}
+  followed by my email thread with my supervisors, pasted unchanged.
+  \item \prompt{could you modify the email draft email to use \textquotedbl{}-\textquotedbl{} instead of \textquotedbl{}\textendash{}\textquotedbl{}, \textquotedbl{}x\textquotedbl{} instead of \textquotedbl{}$\times$\textquotedbl{} and same for other not commonly accible symbol on the keyboard. That fits my style of emails better. Also write the email in a temporary .txt file, using the terminal can be a bit awkward sometimes.}
+  (I sent this prompt twice; the first time without the last sentence.)
+  \item \prompt{Great start prepaparing to run stage 2}
+  \item \prompt{Got approval, start stage 2 on the scicore cluster}
+  followed by my supervisor's approval email, pasted unchanged.
+  \item \prompt{continue}
+  \item \prompt{how long will it likely take?}
+\end{enumerate}
+
+\paragraph{15 November 2026.}
+\begin{enumerate}
+  \item \prompt{could you help me fix the divergent main branches? Dont push anything yet, tell me what you want to do and I will either approve it or do it myself}
+  \item \prompt{could you get on the results form sci-core locally?}
+  (I interrupted this prompt and gave it again in a new session as the next prompt.)
+  \item \prompt{coudl you get all the results from sci-core and make sure I have a copy locally?}
+  \item \prompt{Could you write down yoour findinging in the claude architfact [redacted: private link to a Claude artifact]. I will later use these to write my report}
+  \item \prompt{Could you trasfter that artifact into a local .md file? Something like FINDINGS.md in docs}
+\end{enumerate}
+
+\subsubsection{Prompt for the revision after the peer review (15 November 2026)}
+\label{app:prompts-revision}
+With this prompt, Claude Code (Claude Fable~5.2) revised the report following the peer review: it reworked the points the review raised in Sections~\ref{sec:background} and~\ref{sec:findings}, corrected the bibliography, shortened the report, and replaced the reproduction plan of the first draft with Section~\ref{sec:reproduction}, which it wrote from its own summary of the results of the cluster runs (\texttt{docs/FINDINGS.md} in the repository, Appendix~\ref{app:prompts-cluster}).
+The file \texttt{docs/FEEDBACK.md} contains the peer review.
 
 \begin{enumerate}
-  \item \prompt{in the docs folder you will find the pdf that contains the paper I need to review. For that I need to get the code to runs and run it myself so i can properly analyse it. Could you make a step by step plan that will help me bith understand the topic and recreate the experiment? Save in in docs/PLAN.md}
-  \item \prompt{I can get the necessary GPUs from my university. What exacty will I need to recreate the experiment?}
-  \item \prompt{I see the researchers used nvidia L40S GPUs on a typical job, but how many CPU cores and RAM?}
-  \item \prompt{where does the 200GB scratch memory cfigure come from? Is scratch memory just a hard drive or something specific?}
-  \item \prompt{are these all Nvidia GPU models?  V100, A100, L40S or H100 is fine.}
-  \item \prompt{I want to make this project a git repo, but I also need to get the code from here: \url{https://github.com/RPI-DSPlab/mia-disparity.git}. I dont want to mess something up by having embedded git repos. What would be the best approach in this situation?}
-  \item \prompt{could you set up the environment? (B2 in the plan)}
-  \item \prompt{I talked to my supervisor and they said I should just recreate the full paper. i am going to use sciCORE. Specfically Batch Computing (SLURM). \url{https://docs.scicore.unibas.ch/HPC\%20Cluster/batchcomputing/}. For that I really need to know how many jobs i need to run on which machine and for how long. The only think I can cut back on in the numver of of shadow models (e.g. do 1, 3, 7, and 13 instread of all of them). Could do write that down in the plan, and help me write an email to my supervisor explaining exactly what I need?}
-  \item \prompt{could you prepare the code for a smoke test?}
-  \item \prompt{I had to close the laptop, could you check if the shell process is ok?}
-  \item \prompt{my laptop blacked out, had to restart. Did everything finish?}
-  \item \prompt{continue (i disabled the process causing the crashes)}
-  \item \prompt{my CPU temp seems quite high, is it still just cooling off or is the process demaning}
-  \item {[Pasted system information about the laptop's USB4 controller, without further text.]}
+  \item \prompt{Could you based one the feedback in docs/FEEDBACK.md and the new finding in docs/FINDING.md, rewrite the report?}
+\end{enumerate}
+
+\subsubsection{Prompts for the final version (19 November 2026)}
+\label{app:prompts-final}
+In these sessions, Claude Code built the report on my second laptop, added my name and affiliation and the declaration form to the final version, and added the prompts of all sessions to this document.
+The first three prompts were given on my second laptop.
+
+\begin{enumerate}
+  \item \prompt{could you check if my report is somewhere is the directory or whether it got gitignored? I cant find it}
+  \item \prompt{I dont think i have the right tools to build it installed. Coudl you try to build it and intstall anything that is missing or use a tool I already have installed}
+  \item \prompt{where are all the chat histories for claude code for this repo stored}
+  \item \prompt{could you modify the report to say my my name ansd affiliation ([redacted: my name and affiliation]) as per the template? This will be the final version}
+  \item \prompt{include the blank form, I'll sign the printout.}
+  \item \prompt{Next I want you to add all the claude code chats to the appendix (for the ai declaration) as well as the chats from the 5 .jsonl files from \textasciitilde{}/Downloads (they from my other laptop)}
 \end{enumerate}
 
 \bibliographystyle{apalike}

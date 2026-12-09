@@ -1,0 +1,5 @@
+photo_cache/
+__pycache__/
+mia_demo.executed.ipynb
+# contains the stand-in photo
+mia_demo.html
