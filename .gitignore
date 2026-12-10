@@ -12,3 +12,10 @@ report-template.zip
 report/report-template.*
 report/figures/privacy-screen.jpg
 report/wissensch_Redlichkeit_E_09-2023.pdf
+
+# Presentation script (local working copy)
+docs/presentation_script.md
+docs/presentation_cards.*
+
+# Hand-in archive (built by analysis/make_artifact.sh)
+Denys-Verich-MIA_as_Privacy_Tools.zip

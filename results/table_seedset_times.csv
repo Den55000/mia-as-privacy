@@ -1,0 +1,6 @@
+dataset,arch,discarded_first_seed,n_runs,median_h,min_h,max_h,imbalance_max_over_mean,cov_pct
+cifar10,resnet56,0,15,3.317,3.174,3.351,1.015,1.66
+cifar100,resnet56,0,5,4.614,4.565,4.628,1.006,0.63
+cinic10,resnet56,0,5,3.850,3.775,3.859,1.007,0.89
+purchase100,mlp_for_texas_purchase,0,5,0.139,0.138,0.151,1.070,3.97
+texas100,mlp_for_texas_purchase,0,5,0.248,0.247,0.257,1.025,1.83

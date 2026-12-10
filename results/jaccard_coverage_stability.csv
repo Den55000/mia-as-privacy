@@ -1,0 +1,7 @@
+attack_a,attack_b,coverage_jaccard,stability_jaccard
+losstraj,reference,0.371,0.070
+losstraj,lira,0.226,0.041
+losstraj,calibration,0.636,0.142
+reference,lira,0.268,0.071
+reference,calibration,0.388,0.057
+lira,calibration,0.214,0.089

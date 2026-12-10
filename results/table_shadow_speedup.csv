@@ -1,0 +1,8 @@
+gpu,node,loader_workers,source,n_models,first_discarded,median_s,min_s,max_s,sd_s,speedup_vs_0_workers_same_gpu,efficiency_speedup_over_workers
+L40S,sgq01,0,"pilot LiRA job, 20 models",19,yes,673,671,680,2.2,1.00,1.00
+L40S,sgq01,8,"main run, CIFAR-10 seeds on sgq01",304,yes,287,242,333,15.1,2.34,0.29
+L40S,sgq01,0,"benchmark job, 2 models",2,no,670,667,673,4.2,1.00,1.00
+L40S,sgq01,8,"benchmark job, 2 models",2,no,292,277,306,20.5,2.31,0.29
+A100,,0,"pilot LiRA job, 20 models",19,yes,1225,1218,1246,7.6,1.00,1.00
+A100,,0,"benchmark job, 2 models",2,no,1239,1235,1243,5.7,0.99,0.99
+A100,,8,"benchmark job, 2 models",2,no,564,514,615,71.4,2.17,0.27

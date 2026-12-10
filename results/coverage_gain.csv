@@ -1,0 +1,9 @@
+attack,instances,single_tpr_median,coverage_tpr,tpr_ratio,coverage_fpr,fpr_ratio
+losstraj,6,0.0465,0.1077,2.32,0.0396,3.96
+losstraj,16,0.0465,0.1340,2.88,0.0657,6.57
+reference,6,0.0405,0.1163,2.87,0.0396,3.96
+reference,16,0.0405,0.1700,4.20,0.0756,7.56
+lira,6,0.0178,0.0681,3.82,0.0529,5.29
+lira,16,0.0178,0.1321,7.41,0.1124,11.24
+calibration,6,0.0272,0.0955,3.51,0.0472,4.72
+calibration,16,0.0272,0.1550,5.69,0.0942,9.42

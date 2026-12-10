@@ -1,0 +1,7 @@
+exp,partition,gpu_hours_in_timings_log
+miae_bs128_exp,l40s,3.36
+miae_standard_exp,l40s,105.66
+pilot_a100,a100,9.31
+pilot_l40s,l40s,5.50
+pilot_wrn,a100,0.13
+pilot_wrn_bs128,a100,0.13

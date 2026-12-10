@@ -1,0 +1,6 @@
+dataset,arch,epochs,n_models,median_s,min_s,max_s,median_s_per_epoch
+cifar10,resnet56,60,304,287,242,333,4.78
+cifar100,resnet56,100,114,482,439,510,4.82
+cinic10,resnet56,60,114,305,278,371,5.08
+purchase100,mlp_for_texas_purchase,30,114,14,12,16,0.47
+texas100,mlp_for_texas_purchase,30,114,27,26,33,0.90

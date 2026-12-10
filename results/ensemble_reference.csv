@@ -1,0 +1,6 @@
+quantity,value
+best_single_tpr_at_1pct_fpr,0.0507
+best_single_tpr_at_0.1pct_fpr,0.0129
+median_single_tpr_at_1pct_fpr,0.0341
+median_single_tpr_at_0.1pct_fpr,0.0066
+gpu_hours_per_instance_of_4_attacks,2.126

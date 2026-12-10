@@ -1,0 +1,604 @@
+\documentclass[a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage[margin=3cm]{geometry}
+\usepackage[english]{babel}
+
+\usepackage[round,authoryear]{natbib}
+\usepackage{amsmath,amssymb}
+\usepackage[hyphens,obeyspaces,spaces]{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\setlist{itemsep=0pt, topsep=2pt, parsep=1pt}
+
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\setlength{\textfloatsep}{12pt plus 2pt minus 3pt}
+
+% file names and commands
+\DeclareUrlCommand\codeurl{\urlstyle{tt}\def\UrlBreaks{\do\/\do\_\do\.\do\=\do\ }}
+\emergencystretch=2em
+\DeclareRobustCommand{\code}{\codeurl}
+% DRAFT: open points that I still have to fill in or confirm. Search for \todo before submitting.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\rng}[2]{[#1--#2]}
+
+\author{Denys Verich\\University of Basel}
+\title{Reproducing ``Membership Inference Attacks as Privacy Tools'':\\What Does a Privacy Audit Cost?}
+\date{Programming project, RePeT HS26 -- December 10, 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+I partially reproduce the study of \citet{wang2025mia} on the sciCORE cluster of the University of Basel.
+The study shows that membership inference attacks, the standard tool for measuring whether a model leaks its training data, find different members when they are repeated with another random seed or replaced by another attack, and it proposes ensembles of attacks.
+With the authors' code and settings I ran 40 seed sets (all attacks on one target model with one seed) on five datasets, 132 GPU-hours.
+The attack performance reproduces: for all 12 values of the paper's Table~1 that I cover, my median AUC is within 0.012 of the paper.
+Both disparity claims hold: two runs of the same attack share 16\% to 51\% of the members they detect on CIFAR-10, two different attacks 11\% to 35\%.
+The ensemble detects more members than any single run, but about twice as many at a fixed false positive rate, not five times.
+An audit is expensive: one instance of the four main attacks takes 67 times as long as training the audited model, the ensemble of six instances 400 times.
+The code was limited by data loading on one CPU core; eight data-loader workers made shadow-model training 2.3 times faster than the authors' serial version.
+I also found that the published code trains the target model and the shadow models with different batch sizes, which lowers the AUC of the two strongest shadow-model attacks by 0.06 on the one seed I tested.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Introduction and Motivation}
+\label{sec:intro}
+
+A membership inference attack (MIA) guesses whether a given record was part of a model's training set.
+Auditors use such attacks to measure how much a model leaks: the more members an attack detects at a low false positive rate, the higher the privacy risk.
+\citet{wang2025mia} question how reliable this measurement is, with three claims.
+(1)~The same attack run with a different random seed detects largely different members.
+(2)~Different attacks detect largely different members.
+(3)~An ensemble of several instances of several attacks detects far more members than a single run, in the abstract's example five times more.
+
+The paper has no privacy mechanism in the usual sense, such as differential privacy.
+Its subject is the \emph{measurement} of privacy, so the mechanism whose cost I measure is the audit itself: the attacks that are run on top of training a model, and the ensemble that the paper recommends.
+
+This is a \emph{reproducibility} study in the terms of the \citet{acm2020artifact}: a different team repeats the experiments with the authors' artifacts.
+My objectives are those of the programming project: get the code running, reproduce the setup in my own environment, run the experiments over different parameters and sizes, assess their effect on performance, and optimise the performance on a multicore node (the code uses no trusted execution environment).
+The research questions are the five questions of the seminar:
+\begin{description}[leftmargin=1.1cm, style=nextline, itemsep=0pt, font=\normalfont\itshape]
+  \item[Q1, Q2] What is needed to reproduce the experiments, and the paper's figures?
+  \item[Q3, Q4] What is the performance cost of privacy, and how does turning on the privacy mechanism change computation and communication?
+  \item[Q5] What is the trade-off between privacy and utility?
+\end{description}
+My contributions are a reproduction of 12 values of the paper's Table~1 with the spread over seeds, which the paper does not report; a test of its three claims, with a chance baseline that the paper lacks; repeated measurements of the execution time of every attack; a fix for the main performance bottleneck, with its speedup; the cost of the audit in units of one model training; and three defects in the published code.
+
+% ---------------------------------------------------------------------------
+\section{Background and Related Work}
+\label{sec:background}
+
+\paragraph{Setting and attacks.}
+Half of a \emph{target set} (15,000 records, the members) trains the \emph{target model}; the other 15,000 records are the non-members.
+An attack returns one score per record, where higher means ``more likely a member''.
+The attacker may train \emph{shadow models} on a disjoint auxiliary set to learn how such a model behaves on data it has and has not seen.
+The paper compares seven attacks:
+LOSS \citep{yeom2018privacy} thresholds the loss of the target model and trains nothing;
+Class-NN \citep{shokri2017membership} trains a classifier on the outputs of shadow models;
+Augmentation \citep{choquette2021label} counts correct predictions on shifted copies of an image;
+Calibration \citep{watson2022importance} corrects the loss with one shadow model;
+Loss trajectory \citep{liu2022membership} uses the loss over the epochs of a distilled model;
+Reference \citep{ye2022enhanced} and LiRA \citep{carlini2022membership} compare the loss with that of 20 shadow models, which Reference reuses from LiRA.
+
+\paragraph{Metrics of the paper.}
+An \emph{instance} is one run of one attack with one seed against a fixed target model.
+The AUC summarises an attack over all thresholds.
+The paper mainly reports the true positive rate (TPR) at a fixed low false positive rate (FPR): the threshold is set so that the chosen share of the non-members is flagged.
+The overlap of two instances is the Jaccard index of their sets of detected members, $J = |M_1 \cap M_2| / |M_1 \cup M_2|$; the \emph{consistency} of an attack is the mean of $J$ over all pairs of its instances.
+For several instances of one attack, \emph{coverage} is the union and \emph{stability} the intersection of their detected members.
+The paper's ensemble has two stages: per attack, the instances are thresholded at the same FPR and combined by union, intersection or majority vote; the result is the union over the attacks.
+
+\paragraph{Performance terms.}
+The execution time $T$ is wall-clock time.
+$T_S$ is the time of the serial baseline and $T_P$ that of the parallel version with $p$ workers on the same problem; the speedup is $S = T_S/T_P$ and the efficiency $E = S/p$.
+The \emph{cost} is GPU time; every job used one GPU, so it equals the execution time.
+
+\paragraph{Related work.}
+\citet{hu2022survey} survey the literature on membership inference.
+Closest to this report is work that questions MIAs as a measurement.
+\citet{niu2025comparing} benchmark 15 attacks and show that which attack looks best depends on the scenario; this concerns \emph{how well} attacks perform, while \citet{wang2025mia} and this report concern \emph{which members} they find.
+\citet{jebreel2026revisiting} find that the records LiRA flags at very low FPR are poorly reproduced when the \emph{target} model is retrained; in my runs the target is fixed and only the attack's randomness changes, so the two results complement each other.
+\citet{hayes2024inexact} show for machine unlearning that weak attacks give a false sense of privacy.
+Attacks are combined by \citet{jagielski2023combine}, across model updates, and by \citet{ward2025ensembling}, who find ensembles more robust than any single attack on tabular generative models.
+None of these works reports what such an audit costs relative to the model, which is the question I add.
+
+% ---------------------------------------------------------------------------
+\section{Data and Tasks}
+\label{sec:data}
+
+Table~\ref{tab:settings} lists the data and settings.
+They are the defaults of the authors' scripts unless marked as mine.
+The reproduction is reduced in scope, not in protocol: one image architecture (ResNet-56) out of four, plus the network for tabular data.
+The paper uses 6 instances per attack in its main results and 16 in its convergence plots; I ran 16 seeds on CIFAR-10 and 6 on the other datasets.
+The paper has no privacy parameter such as $\varepsilon$; the parameters that set how strict the audit is are the FPR and the number of instances in the ensemble.
+The tasks follow the questions: compare attack quality with the paper's Table~1 and test its three claims (Q1, Q2); measure and optimise the execution time (Q3, Q4); relate leakage to the utility of the model and to the cost of the audit (Q5).
+
+\begin{table}[t]
+\centering
+\caption{Data and settings. ``Mine'' marks deviations from the defaults of the authors' scripts.}
+\label{tab:settings}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Datasets & CIFAR-10, CIFAR-100, CINIC-10 (30,000 images sampled, 3,000 per class), Purchase-100, Texas-100; for each, 15,000 members and 15,000 non-members \\
+Models & ResNet-56 (images), multilayer perceptron (tabular) \\
+Seeds & data split (\code{--shuffle_seed}) 1; target model 0; attacks 0--15 on CIFAR-10 and 0--5 elsewhere \\
+Target training & SGD, learning rate 0.1, cosine schedule, batch size 512; 60 epochs (CIFAR-10, CINIC-10), 100 (CIFAR-100), 30 (tabular) \\
+Attacks & all 7 on images, 6 on tabular data (no Augmentation); 20 shadow models for LiRA and Reference, batch size 128, same epochs as the target \\
+Operating points & FPR 10\% (the paper's disparity results), 1\% and 0.1\% \\
+Mine & 8 data-loader workers for LiRA's shadow models (authors: 0; pilot: 0); one extra run on CIFAR-10, seed 0, with target batch size 128; ensemble sizes 1--16, each with 30 random subsets of the 16 seeds drawn with \code{numpy.random.default_rng(0)} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Methodology}
+\label{sec:setup}
+
+This section follows the nine-point checklist of the seminar.
+
+\paragraph{1. Code version.}
+Authors' code: \url{https://github.com/RPI-DSPlab/mia-disparity}, commit \code{71a2965}.
+My repository, \url{https://github.com/Den55000/mia-as-privacy}, contains it in \code{code/} with my changes, job scripts, logs and results; stage~1 of the main run used commit \code{a71f521}, stage~2 \code{d077ec6}.
+The clone on the cluster stayed at my first commit, \code{092364e}, which is the version of the pilot; later changes were copied to it without a commit. I therefore compared the SHA-256 hashes of all 93 source files on the cluster with \code{d077ec6}: they are identical except for one submission script (an added error check) and two documentation files. \todo{Tag the submitted version (\code{git tag project-report}) and name the tag.}
+
+\paragraph{2. Software and build flags.}
+The code is Python and is not compiled, so there are no build flags.
+On the cluster I installed the versions that the authors pin in \code{miae_env.yml} (Table~\ref{tab:env}) with \code{uv} into a virtual environment; no modules or containers.
+PyTorch ran with default settings (cuDNN 8.7.0, no deterministic mode, no mixed precision).
+The full package list of the cluster environment is in \code{results/pip_freeze_scicore.txt}.
+
+\paragraph{3. Hardware.}
+Table~\ref{tab:env}.
+All numbers in this report are from the L40S nodes unless a table or sentence names another machine.
+The laptop's GPU is not supported by the pinned PyTorch; I used the laptop only for a functional test and for the analysis of the saved attack scores.
+
+\begin{table}[t]
+\centering
+\caption{Machines and software. Node sizes are from the sciCORE documentation (\protect\url{https://docs.scicore.unibas.ch}, read on 10 December 2026), CPU models and the driver from my job logs, OS and SLURM version from the cluster.}
+\label{tab:env}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+ & Main machine & Pilot only & Smoke test, analysis \\
+\midrule
+System & sciCORE, partition \code{l40s}, nodes \code{sgq01}, \code{sgq02} & sciCORE, partition \code{a100}, nodes \code{sga01}, \code{sga02}, \code{sga04}, \code{sgc05} & laptop, Arch Linux \\
+Node & 128 cores (AMD EPYC 9554), 768\,GB, 8 $\times$ NVIDIA L40S (48\,GB) & 128 cores (AMD EPYC 7742), 1\,TB, 4 $\times$ NVIDIA A100 (40\,GB) & Intel Core Ultra 9 275HX (24 cores), 30\,GB, RTX 5070 Laptop (8\,GB) \\
+Used per job & 1 GPU, 10 cores, 16--32\,GB requested (peak use 4.4\,GB) & 1 GPU, 10 cores, 32\,GB requested & whole machine \\
+OS, driver & Ubuntu 22.04, kernel 5.15; NVIDIA driver 580.126.20; SLURM 26.05.1 & same & -- \\
+Software & Python 3.11, PyTorch 2.0.1 + CUDA 11.8, torchvision 0.15.2, numpy 1.25.0, scipy 1.10.1, scikit-learn 1.2.2 & same environment & Python 3.11, PyTorch 2.11.0 + CUDA 12.8, numpy 1.26.4, scikit-learn 1.9.1, matplotlib 3.11.2 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{4. Problem details, seeds and privacy parameters.}
+Table~\ref{tab:settings}.
+
+\paragraph{5. Methodology.}
+All times are wall-clock times.
+The execution time of an attack is measured by the job script around the call of the authors' \code{obtain_pred.sh} (bash \texttt{\$SECONDS}, resolution 1\,s); it includes the start of Python, loading data and model, training and querying the attack's models and saving the scores.
+The training time of one shadow model is read from the progress bar of the authors' code (1\,s), that of a target model from the time stamps of its log.
+GPU utilisation was sampled every 60\,s with \code{nvidia-smi}.
+A configuration is one attack on one dataset, and its repeated runs are the seeds.
+I discard the first run of every configuration (seed 0, which ran first) and report the median with minimum and maximum of the other 15 or 5 runs, written as median \rng{min}{max}; for shadow models, the first model of every job is discarded.
+Because the repeats use different seeds, their spread contains timing noise and the effect of the seed.
+Attack quality needs no warm-up, so its statistics are over all seeds.
+No other run is removed.
+Three results rest on fewer than five runs and are marked where they appear: the pilot with the authors' unchanged code (one seed set per GPU type), a benchmark job (two shadow models per setting) and the run with target batch size 128 (one seed).
+
+\paragraph{6. Run configuration.}
+Every job is one Python process on one node with one GPU and 10 reserved CPU cores (\code{--gres=gpu:1 --cpus-per-task=10}), with 0 or 8 data-loader worker processes for LiRA's shadow models.
+I set no thread counts and no pinning.
+The seed sets ran as SLURM array jobs with at most three tasks at once, so up to three of my jobs, each with its own GPU and cores, shared a node; other users' jobs may have run there too.
+All image seed sets ran on node \code{sgq01}; two of the six tabular seeds ran on \code{sgq02}.
+
+\paragraph{7. Metrics.}
+AUC, TPR at 1\% and 0.1\% FPR, Jaccard index; execution time, GPU-hours, $S$ and $E$.
+\emph{Baseline:} $T_S$ is the training time of one shadow model with the authors' unchanged code, which loads and augments data serially in the main process, on the same node as $T_P$; I know of no faster serial version.
+\emph{Scaling:} strong scaling with two points: the problem is fixed (one ResNet-56 shadow model, 30,000 CIFAR-10 images, 60 epochs) and the loader processes grow from 0 to 8. No weak scaling.
+Separately I grew the problem at fixed resources: the dataset with its epochs, and the number of ensemble instances.
+\emph{Load imbalance:} a job is one process, so I report the imbalance between the tasks of the job array as max/mean of their execution times.
+
+\paragraph{8. Artifacts.}
+The repository contains the authors' code with my marked changes, their \code{miae_env.yml} and my \code{slurm/setup_env.sh}, the job scripts (\code{code/experiment/mia_comp/slurm/}), the log of every change and command (\code{docs/REPRO_LOG.md}), and \code{analysis/report_analysis.py}, which computes every number and figure of this report and writes them to \code{results/}.
+The submitted archive adds the raw results without model checkpoints (attack scores, labels, logs); Appendix~\ref{app:commands} lists the commands.
+
+\paragraph{9. What changed and why.}
+I changed the authors' code as little as possible, and no change alters an attack (Section~\ref{sec:impl}).
+
+% ---------------------------------------------------------------------------
+\section{Implementation}
+\label{sec:impl}
+
+\paragraph{Getting the code to run.}
+The published scripts did not run as they are.
+In plain terms:
+the datasets, paths and GPU were hard-coded, so I made them configurable;
+the scripts continued after errors, which hid a crash in the step that saves the data split, so they now stop at the first error;
+all attacks shared one scratch folder and deleted each other's files, so every job has its own;
+the Augmentation attack needed about 34\,GB of memory for an operation that can be done in pieces, so I do it in pieces, with identical output;
+and the preparation of CINIC-10 lived in a notebook and depended on the order in which the file system lists files, so I made it a script (the authors' exact subset cannot be recovered).
+Table~\ref{tab:problems} in the appendix gives the details.
+
+\paragraph{Steps.}
+A smoke test on the laptop (all attacks, 2 epochs, about 74 minutes, AUC 0.498--0.503 as expected for an untrained model) found the memory problem.
+A pilot ran one CIFAR-10 seed set with the authors' unchanged training code on an L40S and on an A100.
+The main run had 40 seed sets in two stages on L40S GPUs (10--12 November 2026), plus one with target batch size 128; all 41 passed my check that every attack returned 30,000 finite scores.
+By the cluster's job accounting (\code{results/sacct.txt}; 59 jobs, each with one GPU), the project used 132 GPU-hours: 20.9 for the pilot, 1.7 for four follow-up checks, and 109.1 for the main run; 115.2 on L40S and 16.5 on A100 GPUs. All jobs completed, except a probe that was stopped by its time limit as planned.
+
+\paragraph{Performance fix.}
+In the pilot the GPU was 29\% busy during LiRA and 11\% during the five cheapest attacks, with about one of the ten cores in use: LiRA's shadow-model training creates its data loaders without worker processes, so one core loads and augments every batch while the GPU waits.
+I added an option that passes a number of workers to these loaders (default 0, the authors' behaviour); the main run uses 8.
+The method is unchanged, but the order of the random augmentations is not, so results are not bit-identical.
+
+\paragraph{Defects left unfixed.}
+Three defects change the paper's results, and I did not fix them in the main run so that the paper is reproduced as published.
+In the Augmentation attack, the labels of the members come from a shuffled loader while the features are in dataset order, and the image shifts are applied to the wrong axes, so that a ``vertical shift'' replaces the colour channels.
+Third, the paper says target and shadow models are trained alike, but the code trains the target with batch size 512 and LiRA's shadow models with 128 (Section~\ref{sec:bs}).
+
+% ---------------------------------------------------------------------------
+\section{Results and Insights}
+\label{sec:repro}
+
+\subsection{Single attacks: the paper's Table 1}
+
+Table~\ref{tab:table1} compares a single instance of the four attacks in the paper's Table~1 with my runs.
+The paper gives one value per cell and no spread.
+For all 12 cells my median AUC is within 0.012 of the paper, and in 7 the paper's value lies inside the range of my seeds (otherwise at most 0.005 outside).
+The order of the attacks is the same on CIFAR-100 and CINIC-10; on CIFAR-10, Calibration and Reference swap places, 0.005 apart.
+In 3 of the 28 image seed sets the AUC of Loss trajectory is 0.03 to 0.08 lower than in the other seeds while its TPR at 1\% FPR is normal; I keep these runs, and they are why I report medians.
+The TPR at 0.1\% FPR rests on 15 false positives and is noisy; its largest gap to the paper (Loss trajectory on CIFAR-10) I cannot explain.
+Values for the other attacks and the tabular datasets, for which the paper gives none, are in \code{results/table_attack_quality.csv}.
+
+\begin{table}[t]
+\centering
+\caption{Single-instance attack performance with ResNet-56: the paper's Table~1 and my median \rng{min}{max} over all $n$ seeds (L40S). TPR in percent.}
+\label{tab:table1}
+\small
+\begin{tabular}{@{}llrlrl@{}}
+\toprule
+ & & \multicolumn{2}{c}{AUC} & \multicolumn{2}{c}{TPR at 0.1\% FPR [\%]} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Dataset & Attack & paper & mine & paper & mine \\
+\midrule
+CIFAR-10 & Loss trajectory & 0.635 & 0.647 \rng{0.584}{0.655} & 0.2 & 0.9 \rng{0.6}{1.1} \\
+($n=16$) & Reference & 0.608 & 0.608 \rng{0.604}{0.615} & 1.0 & 1.0 \rng{0.8}{1.3} \\
+ & LiRA & 0.585 & 0.581 \rng{0.577}{0.588} & 0.5 & 0.4 \rng{0.3}{0.5} \\
+ & Calibration & 0.603 & 0.613 \rng{0.608}{0.622} & 0.5 & 0.4 \rng{0.3}{0.7} \\
+\midrule
+CIFAR-100 & Loss trajectory & 0.852 & 0.850 \rng{0.846}{0.856} & 4.2 & 3.9 \rng{2.6}{5.1} \\
+($n=6$) & Reference & 0.813 & 0.819 \rng{0.815}{0.823} & 3.4 & 4.7 \rng{4.2}{5.0} \\
+ & LiRA & 0.802 & 0.809 \rng{0.807}{0.811} & 3.4 & 3.9 \rng{3.4}{4.2} \\
+ & Calibration & 0.721 & 0.725 \rng{0.720}{0.730} & 0.8 & 0.9 \rng{0.5}{1.2} \\
+\midrule
+CINIC-10 & Loss trajectory & 0.673 & 0.671 \rng{0.593}{0.672} & 0.8 & 0.6 \rng{0.4}{0.9} \\
+($n=6$) & Reference & 0.615 & 0.610 \rng{0.606}{0.612} & 0.5 & 0.5 \rng{0.4}{0.7} \\
+ & LiRA & 0.601 & 0.597 \rng{0.593}{0.599} & 0.3 & 0.3 \rng{0.2}{0.3} \\
+ & Calibration & 0.623 & 0.621 \rng{0.618}{0.635} & 0.2 & 0.5 \rng{0.4}{0.7} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The three claims}
+
+\paragraph{Claim 1 holds.}
+The paper reports a consistency below 0.4 on average for all attacks except the deterministic LOSS attack.
+Table~\ref{tab:jaccard} gives my values on CIFAR-10: the mean over the six attacks is 0.31, and on CIFAR-100 it is higher (0.45), as in the paper.
+Two runs of LiRA, usually treated as the state of the art, share 16\% of the members they detect.
+The paper has no null model; the table adds one.
+Two detectors that flag members independently would share 5\% to 12\%, so the instances agree two to four times more than chance, but far from completely.
+
+\begin{table}[t]
+\centering
+\caption{Overlap of the detected members between two instances of the same attack on CIFAR-10: Jaccard index, median \rng{min}{max} over the 120 pairs of 16 seeds. ``Chance'': expected index of two independent detectors with the same TPR $t$, $t/(2-t)$. The Augmentation attack has few distinct scores, so its sets are often empty at 1\% FPR.}
+\label{tab:jaccard}
+\small
+\begin{tabular}{@{}llclc@{}}
+\toprule
+ & \multicolumn{2}{c}{10\% FPR (paper's setting)} & \multicolumn{2}{c}{1\% FPR} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Attack & Jaccard index & chance & Jaccard index & chance \\
+\midrule
+Loss trajectory & 0.51 \rng{0.31}{0.56} & 0.12 & 0.37 \rng{0.24}{0.43} & 0.02 \\
+Calibration & 0.35 \rng{0.32}{0.37} & 0.09 & 0.17 \rng{0.13}{0.21} & 0.01 \\
+Reference & 0.31 \rng{0.30}{0.33} & 0.11 & 0.25 \rng{0.21}{0.31} & 0.02 \\
+Augmentation & 0.27 \rng{0.00}{0.70} & 0.06 & 0.00 \rng{0.00}{1.00} & 0.00 \\
+Class-NN & 0.24 \rng{0.07}{0.46} & 0.06 & 0.06 \rng{0.00}{0.38} & 0.01 \\
+LiRA & 0.16 \rng{0.14}{0.17} & 0.07 & 0.15 \rng{0.13}{0.19} & 0.01 \\
+LOSS & 1.00 \rng{1.00}{1.00} & 0.05 & 1.00 \rng{1.00}{1.00} & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Claim 2 holds.}
+For the same seed, two different attacks of Table~\ref{tab:table1} share between 11\% (LiRA, Loss trajectory) and 35\% (Loss trajectory, Calibration) of their detected members at 10\% FPR, and 7\% to 18\% at 1\% FPR (medians over 16 seeds).
+With six instances, as in the paper, the Jaccard index between two attacks is 0.21 to 0.64 for coverage and 0.04 to 0.14 for stability; 5 of the 6 pairs are below the paper's bounds of 0.4 and 0.1.
+
+\paragraph{Claim 3 holds in direction, not in size.}
+The paper's Table~1 gives a TPR at 0.1\% FPR of 5.0\% for the stability ensemble against 1.0\% for the best single attack.
+I measure 2.0\% \rng{1.4}{2.7} against 1.0\% \rng{0.8}{1.3}: a factor of two (Section~\ref{sec:cost} gives all sizes).
+The paper's text also says that at 1\% FPR the coverage of an attack with several instances captures about five times more members.
+I see this as well: the union of 16 instances detects 2.9 to 7.4 times as many members as one instance, but it also flags 6.6 to 11.2 times as many non-members, so it is not a gain at a fixed FPR.
+For the remaining gap I see two possible reasons, the noise of the metric and how the ensemble's operating point at 0.1\% FPR is obtained (I take the best point whose measured FPR is at most 0.1\%, without interpolation); I did not run the authors' ensemble script and cannot tell which applies.
+
+\subsection{Target and shadow models are trained differently}
+\label{sec:bs}
+
+A shadow model of LiRA trains with batch size 128 on twice as many records as the target with batch size 512, so it takes about eight times as many optimisation steps.
+I retrained the CIFAR-10 target with batch size 128 on the same split and repeated all attacks for seed 0 (a single run).
+The AUC of Reference rose from 0.606 to 0.669 and that of LiRA from 0.583 to 0.645, more than five times their range over 16 seeds at batch size 512 (\rng{0.604}{0.615} and \rng{0.577}{0.588}).
+The other attacks changed by at most 0.03, Loss trajectory not at all (0.648 to 0.647).
+With matched training, Reference therefore overtakes Loss trajectory, the paper's best single attack on CIFAR-10.
+This is one seed, and the retrained target is a different model (test accuracy 84\% instead of 80\%), so it is a lead, not a conclusion.
+
+\subsection{Execution time}
+
+Table~\ref{tab:times} gives the execution time of each attack.
+LiRA and Augmentation account for 86\% of a CIFAR-10 seed set, and Reference is cheap only because it reuses LiRA's shadow models.
+The spread is small: the coefficient of variation is at most 3.2\% for every attack that runs longer than five minutes.
+Training the target model takes 114\,s on CIFAR-10 (a single run).
+\emph{Growing the problem:} CIFAR-100 (100 instead of 60 epochs) takes 1.39 times as long as CIFAR-10, and a shadow model's training time grows in proportion to the epochs (4.78\,s per epoch on CIFAR-10, 4.82\,s on CIFAR-100).
+The tabular seed sets are 13 to 24 times cheaper (Purchase-100: 0.139\,h \rng{0.138}{0.151}; Texas-100: 0.248\,h \rng{0.247}{0.257}; $n=5$).
+\emph{Load imbalance:} the tasks of the job array are balanced, with a max/mean of the seed-set times of 1.015 on CIFAR-10 and at most 1.07 elsewhere.
+The imbalance is inside each job, between CPU and GPU.
+
+\begin{table}[t]
+\centering
+\caption{Execution time per attack instance in seconds on one L40S (node \code{sgq01}), with 8 loader workers for LiRA: median \rng{min}{max} over the seeds after discarding the first ($n=15$ for CIFAR-10, $n=5$ otherwise). Last row: whole seed set in hours.}
+\label{tab:times}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Attack & CIFAR-10 & CIFAR-100 & CINIC-10 \\
+\midrule
+LiRA & 6180 \rng{5707}{6330} & 10116 \rng{9953}{10205} & 6643 \rng{6508}{6736} \\
+Augmentation & 4074 \rng{4061}{4093} & 4154 \rng{4143}{4157} & 4304 \rng{4286}{4340} \\
+Loss trajectory & 738 \rng{732}{759} & 1219 \rng{1207}{1233} & 1520 \rng{1472}{1562} \\
+Calibration & 499 \rng{492}{508} & 569 \rng{566}{577} & 619 \rng{614}{635} \\
+Reference & 230 \rng{224}{300} & 226 \rng{223}{234} & 288 \rng{286}{295} \\
+Class-NN & 184 \rng{181}{189} & 297 \rng{296}{298} & 415 \rng{407}{429} \\
+LOSS & 8 \rng{7}{10} & 8 \rng{8}{8} & 13 \rng{13}{14} \\
+\midrule
+Seed set [h] & 3.32 \rng{3.17}{3.35} & 4.61 \rng{4.57}{4.63} & 3.85 \rng{3.78}{3.86} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Speedup from data-loader workers}
+\label{sec:perf}
+
+Table~\ref{tab:speedup} and Figure~\ref{fig:speedup} give the training time of one shadow model.
+Against the serial baseline of 673\,s, 8 workers give a speedup of $S = 673/287 = 2.34$ and an efficiency of $E = S/8 = 0.29$.
+A benchmark job that trained two models per setting in the same job gives the same speedup (2.30); with two runs it does not meet the five-run rule and only shows that the difference is not due to the different jobs.
+The efficiency is low because the GPU is still only 40\% \rng{37}{41} busy with 8 workers: data still arrives too slowly, and the work left in the main process is serial.
+Augmenting on the GPU would be the next step.
+
+\begin{table}[t]
+\centering
+\caption{Training time of one LiRA shadow model (ResNet-56, CIFAR-10, 60 epochs) on one L40S, node \code{sgq01}, 10 cores of an AMD EPYC 9554: median \rng{min}{max} in seconds. The first model of every job is discarded, except in the benchmark job.}
+\label{tab:speedup}
+\small
+\begin{tabular}{@{}llrlrr@{}}
+\toprule
+Loader workers & Source & $n$ & Time [s] & $S$ & $E$ \\
+\midrule
+0 (authors' code), $T_S$ & pilot LiRA job & 19 & 673 \rng{671}{680} & 1.00 & -- \\
+8, $T_P$ & 16 seed sets of the main run & 304 & 287 \rng{242}{333} & 2.34 & 0.29 \\
+\midrule
+0 & benchmark job & 2 & 670 \rng{667}{673} & 1.00 & -- \\
+8 & benchmark job, same job & 2 & 292 \rng{277}{306} & 2.30 & 0.29 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{minipage}[t]{0.47\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/proj_shadow_speedup}
+\caption{Training time of one LiRA shadow model on one L40S (node \code{sgq01}). Bars: median; error bars: minimum and maximum; first model of each job discarded. The dark bar is the serial baseline $T_S$. The $y$-axis starts at zero.}
+\label{fig:speedup}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.5\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/proj_privacy_utility}
+\caption{Leakage against overfitting for my six target models (L40S). $y$-axis: AUC of the strongest of the seven attacks, median over the seeds (one seed for batch size 128; range over seeds at most 0.079). The $y$-axis does not start at zero; the dashed line is the baseline.}
+\label{fig:pu}
+\end{minipage}
+\end{figure}
+
+Shadow-model training is 13,460\,s of the 19,798\,s (5.50\,h) of the pilot's seed set, a share of 68\%.
+By Amdahl's law, a speedup of 2.34 on this share gives $1/(0.32 + 0.68/2.34) = 1.64$ for the seed set.
+Measured, the seed set went from 5.50\,h (pilot, a single run) to 3.32\,h \rng{3.17}{3.35}, a factor of 1.66; the Augmentation attack, which I left as it is, is now 34\% of a seed set and the next bottleneck.
+The change does not alter the results beyond the spread between seeds: the pilot's seed 0 without workers lies inside the range of seeds 0--5 with workers (LiRA AUC 0.586 against \rng{0.577}{0.587}), and the attacks that do not use LiRA's shadow models reproduced the pilot's predictions exactly.
+On the A100 nodes, which I report separately in Table~\ref{tab:a100} of the appendix because they are another machine, the speedup is 2.17 and all times are 1.8 to 1.9 times longer; these nodes have an older CPU, which fits a job limited by data loading.
+
+\subsection{The cost of the audit}
+\label{sec:cost}
+
+Table~\ref{tab:cost} expresses the cost of the audit in trainings of the target model.
+LOSS is nearly free but detects no member at 1\% FPR; the strongest single attack on CIFAR-10 costs 6.5 trainings, and one instance of the four attacks of Table~\ref{tab:table1} 67, most of it for LiRA's shadow models.
+The ensemble multiplies this by the number of instances.
+Figure~\ref{fig:ensemble} shows what it buys: with six instances, the paper's setting, the stability ensemble detects 7.6\% \rng{6.8}{8.5} of the members at 1\% FPR against 4.7\% \rng{4.0}{5.1} for a single run of the best attack.
+The gain flattens: from 6 to 16 instances the majority vote gains 1.6 percentage points for 21 more GPU-hours, the stability ensemble gets worse beyond 8 instances because the intersection shrinks, and the coverage ensemble never beats the best single run.
+Most of the gain is reached with four to six instances, which agrees with the paper's remark that cheaper ensembles often perform as well as expensive ones.
+The paper's Figure~17 puts the ensemble of six instances at about 58 GPU-hours; I need 12.8, or 25.7 with the authors' data loading (pilot, a single run).
+These are different machines, so I compare only the order of magnitude.
+
+\begin{table}[t]
+\centering
+\caption{Cost and yield of the audit on CIFAR-10 with ResNet-56, one L40S. Cost in GPU-hours and in trainings of the target model (114\,s). TPR in percent: median \rng{min}{max} over 16 seeds (single attacks) or 30 random subsets of the 16 seeds (ensembles of the four attacks; 16 instances: one subset, no spread).}
+\label{tab:cost}
+\small
+\begin{tabular}{@{}lrrll@{}}
+\toprule
+Audit & GPU-h & Trainings & TPR at 1\% FPR & TPR at 0.1\% FPR \\
+\midrule
+LOSS, 1 instance & 0.002 & 0.07 & 0.0 \rng{0.0}{0.0} & 0.0 \rng{0.0}{0.0} \\
+Loss trajectory, 1 instance & 0.21 & 6.5 & 4.7 \rng{4.0}{5.1} & 0.9 \rng{0.6}{1.1} \\
+LiRA, 1 instance & 1.72 & 54 & 1.8 \rng{1.5}{2.1} & 0.4 \rng{0.3}{0.5} \\
+Reference, 1 instance (incl.\ LiRA's models) & 1.78 & 56 & 4.1 \rng{3.6}{4.6} & 1.0 \rng{0.8}{1.3} \\
+\midrule
+Majority vote, 2 instances & 4.3 & 134 & 4.2 \rng{3.8}{4.8} & 0.8 \rng{0.5}{1.2} \\
+Majority vote, 6 instances & 12.8 & 403 & 6.7 \rng{6.5}{7.3} & 1.9 \rng{1.6}{2.2} \\
+Majority vote, 16 instances & 34.0 & 1074 & 8.3 & 1.9 \\
+Stability, 2 instances & 4.3 & 134 & 5.8 \rng{5.4}{6.4} & 1.4 \rng{1.0}{1.8} \\
+Stability, 6 instances & 12.8 & 403 & 7.6 \rng{6.8}{8.5} & 2.0 \rng{1.4}{2.7} \\
+Stability, 16 instances & 34.0 & 1074 & 6.5 & 1.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/proj_ensemble_cost}
+\caption{Members detected by the paper's two-stage ensemble of four attacks on CIFAR-10, against the GPU time of the audit on one L40S. Points: median over 30 random subsets of my 16 seeds with 1, 2, 4, 6, 8, 12 or 16 instances per attack; error bars: minimum and maximum (16 instances: one subset). Dashed line: the baseline, the best of all 64 single runs. Both $y$-axes start at zero and have different scales.}
+\label{fig:ensemble}
+\end{figure}
+
+\subsection{Privacy and utility}
+
+The paper applies no defence, so it has no dial that trades privacy for utility.
+What my runs show is the link between the two through overfitting (Figure~\ref{fig:pu}): the larger the gap between training and test accuracy of the target, the higher the AUC of the strongest attack, from 0.65 at a gap of 0.16 (CIFAR-10) to 0.85 at a gap of 0.49 (CIFAR-100).
+The run with batch size 128 does not fit a simple trade-off: the target became more useful (test accuracy 80\% to 84\%) and the measured leakage rose (0.647 to 0.669) at almost the same gap, partly because the shadow models now match the target (Section~\ref{sec:bs}).
+
+% ---------------------------------------------------------------------------
+\section{Discussion and Limitations}
+\label{sec:answers}
+
+\paragraph{Q1: reproducing the experiments.}
+It needs a GPU with 6\,GB of memory that the pinned PyTorch supports, and the changes of Section~\ref{sec:impl}; without them the scripts crash or run out of memory.
+One CIFAR-10 seed set takes 3.3 hours on an L40S, or 5.5 with the authors' data loading.
+The paper does not state batch sizes or the spread of its results, and the authors' CINIC-10 subset cannot be recovered.
+
+\paragraph{Q2: reproducing the figures.}
+All figures on disparity and ensembles are computed, without a GPU, from the attack scores of at least six seeds.
+I did not run the authors' plotting scripts.
+I recomputed the underlying quantities with my own script, which checks the numbers independently but does not reproduce the figures as images.
+Not reproduced: the other three architectures and the experiments on the causes of disparity (the paper's Figures~5 and~6).
+
+\paragraph{Q3, Q4: cost, computation and communication.}
+An audit by the paper's recipe is two to three orders of magnitude more expensive than the model it audits: 67 trainings per instance, about 400 for six instances.
+Turning the audit on adds between 8\,s and 34 GPU-hours of computation to a training of two minutes.
+There is no communication over a network: every job is one process on one node.
+The only data movement is between the loader processes and the training process, and it was the bottleneck.
+The instances of an ensemble are independent jobs, so the ensemble parallelises over GPUs without communication, limited by the GPUs a user may hold (three in my runs).
+
+\paragraph{Q5: privacy and utility.}
+Leakage follows overfitting, not accuracy as such, and how private a model appears depends on how it is audited.
+For the audit there is a trade-off between its cost and the risk it reveals (Figure~\ref{fig:ensemble}).
+
+\paragraph{Is this a successful reproduction?}
+For the single attacks and for claims 1 and 2, I think it is: the numbers are not identical, which nobody should expect on other hardware, but they agree within a spread that I can state.
+For claim 3 the direction is reproduced and the size is not.
+
+\paragraph{Limitations.}
+\begin{itemize}
+  \item Scope: one image architecture out of four and one target model per dataset. All spreads are over attack seeds, not over target models or data splits.
+  \item Timing: the repeats use different seeds, so the spread mixes timing noise and seed effects. No pinning; other jobs shared the nodes. $T_S$ and $T_P$ come from different jobs on the same node, and only the two-run benchmark has both in one job.
+  \item Scaling: two points (0 and 8 workers), no weak scaling, no GPU-side augmentation.
+  \item Single runs: the pilot (whole-seed-set baseline, A100 times) and the batch-size comparison, where the retrained target also differs in accuracy.
+  \item Ensembles: the subsets are drawn from the same 16 seeds, so the spread for large ensembles is too small. Thresholds are set with the true membership labels, as in the paper; a real auditor does not have them. TPR at 0.1\% FPR rests on 15 non-members.
+  \item The two errors in the Augmentation attack are not fixed, so its numbers describe the code, not the attack. cuDNN was not deterministic.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+With the authors' code, their settings and 132 GPU-hours I reproduced the single-attack performance of \citet{wang2025mia} on three image datasets within 0.012 AUC and confirmed that instances of the same attack, and different attacks, detect largely different members.
+The ensemble detects about twice as many members as the best single attack at a fixed false positive rate, not five times, and most of this gain is reached with four to six instances.
+Such an audit costs 67 trainings of the audited model per instance.
+Most of that time the code waited for data on one CPU core; eight loader workers gave a speedup of 2.34 for shadow-model training and 1.66 for a seed set.
+The published code also trains target and shadow models differently and has two errors in one attack.
+Future work should repeat the batch-size comparison on more seeds, measure the variation between target models, and move the augmentation to the GPU.
+
+\section*{Acknowledgements}
+Calculations were performed at sciCORE (\url{http://scicore.unibas.ch/}) scientific computing center at University of Basel.
+
+\section*{Declaration of AI Use}
+\label{sec:ai-use}
+
+This declaration follows the DMI guidance on AI use.
+\todo{Check every sentence against what you did, and correct it.}
+I used the AI assistant Claude Code (Anthropic; models Claude Opus 5.5 and Claude Fable 5.2) throughout this project.
+It set up the software environment, wrote my changes to the authors' code, the job scripts and the checks, submitted the jobs on sciCORE and summarised their results; the generated parts are marked in the source code.
+It found the two errors in the Augmentation attack and the batch-size mismatch, which I verified.
+It also wrote the analysis script \code{analysis/report_analysis.py}, which computes the tables and figures of this report from my raw results, and the first draft of this report from my reproduction log and these results.
+I decided which experiments to run, \todo{describe your own part: revision of the text, checks of the numbers against the CSV files}, and I take full responsibility for the content, including any errors.
+The attack implementations are the authors' original code.
+
+\bibliographystyle{apalike}
+\bibliography{references}
+
+\appendix
+\section{Problems, Second Machine and Commands}
+\label{app:commands}
+
+\begin{table}[h]
+\centering
+\caption{Problems met when running the authors' code, and how I handled them. The last three change the paper's results and are not fixed in my runs.}
+\label{tab:problems}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Problem & Cause and handling \\
+\midrule
+The pinned PyTorch 2.0.1 does not run on a current laptop GPU & Newer PyTorch on the laptop only; \code{torch._utils._accumulate} no longer exists there and was replaced by \code{itertools.accumulate} (same split). \\
+Datasets, architectures, paths and the GPU index are hard-coded & Environment variables; the defaults are the paper's values. \\
+The scripts continue after an error; saving the data split crashes in a model check & The scripts stop at the first error; the check is skipped when only the data is saved. \\
+One scratch folder per seed is shared by all attacks and deleted by each & One folder per seed, dataset, architecture and attack, on the node's local disk. \\
+The Augmentation attack is killed by the out-of-memory killer (about 28\,GB) & \code{scipy.ndimage.shift} in chunks of 1,000 images. Output identical (largest difference 0.0). \\
+CINIC-10 is prepared in a notebook; the sample depends on the file system's listing order & Script with sorted listings. \\
+A killed LiRA run leaves an empty shadow-model folder that the next run counts as trained & The job script removes incomplete folders. \\
+Shadow-model training uses one CPU core & Optional data-loader workers, default 0. \\
+\midrule
+Augmentation: member labels from a shuffled loader, features in dataset order & Not fixed. \\
+Augmentation: shifts applied to the wrong axes & Not fixed. \\
+Target trained with batch size 512, LiRA's shadow models with 128 & Not fixed in the main run; one extra run (Section~\ref{sec:bs}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{As Table~\ref{tab:speedup}, on one \textbf{A100} (40\,GB), node \code{sga04}, 10 cores of an AMD EPYC 7742. The 8-worker row rests on two runs. With the unchanged code, the pilot's seed set took 9.31\,h on this machine (a single run).}
+\label{tab:a100}
+\small
+\begin{tabular}{@{}llrlr@{}}
+\toprule
+Loader workers & Source & $n$ & Time [s] & $S$ \\
+\midrule
+0 (authors' code), $T_S$ & pilot LiRA job & 19 & 1225 \rng{1218}{1246} & 1.00 \\
+0 & benchmark job & 2 & 1239 \rng{1235}{1243} & 0.99 \\
+8 & benchmark job & 2 & 564 \rng{514}{615} & 2.17 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Commands, from \code{code/experiment/mia_comp/} on the cluster's login node (the last from the repository root, on any machine):
+\begin{enumerate}
+  \item Environment and data: \code{bash slurm/setup_env.sh}
+  \item Pilot (authors' data loading, one seed set per GPU type): \code{bash slurm/submit_pilot.sh}
+  \item Loader benchmark: \code{sbatch -p l40s --qos=l40s-6hours slurm/bench_shadow.sbatch}
+  \item Main run: \code{bash slurm/submit_stage1.sh}, \code{bash slurm/submit_stage2.sh}. Each seed set is one task of \code{slurm/seedset.sbatch} (\code{--partition=l40s --gres=gpu:1 --cpus-per-task=10 --mem=16G}, at most three tasks at once, \code{SHADOW_WORKERS=8}), which runs \code{MIAS=<attack> bash experiment_scripts/obtain_pred.sh <seed>} for each attack.
+  \item Smoke test on a laptop: \code{bash experiment_scripts/smoke_test.sh quick}
+  \item Tables and figures of this report: \code{code/.venv/bin/python analysis/report_analysis.py}
+\end{enumerate}
+
+\clearpage
+\hspace{-2cm}
+\includegraphics[width=1.25\textwidth]{wissensch_Redlichkeit_E_09-2023}
+
+\end{document}
